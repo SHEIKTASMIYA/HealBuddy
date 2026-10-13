@@ -1,0 +1,311 @@
+/* Page structure: sidebar, top bar, main area, sign-in pages */
+
+.app-shell {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) 1fr;
+  min-height: 100vh;
+}
+.app-content {
+  min-width: 0;
+}
+.app-main {
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: var(--space-5);
+}
+.app-main:focus {
+  outline: none;
+}
+.disclaimer {
+  margin: var(--space-6) 0 0;
+  padding-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  border-top: 1px solid var(--color-border);
+}
+
+/* ---------- Sidebar ---------- */
+.sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  height: 100vh;
+  padding: var(--space-3);
+  overflow-y: auto;
+  background: var(--color-card);
+  border-right: 1px solid var(--color-border);
+}
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-2) 0;
+}
+.sidebar-close {
+  display: none;
+}
+.nav-list {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0;
+  list-style: none;
+}
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap-size);
+  padding: 0.5rem var(--space-3);
+  font-weight: 600;
+  color: var(--color-text);
+  text-decoration: none;
+  border-radius: var(--radius-md);
+}
+.nav-link:hover {
+  background: var(--color-primary-soft);
+}
+.nav-link.is-active {
+  color: #fff;
+  background: var(--color-primary);
+}
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+.sidebar-footer .btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+/* Top bar is only shown on small screens */
+.topbar {
+  display: none;
+}
+.drawer-overlay {
+  display: none;
+}
+
+@media (max-width: 959px) {
+  .app-shell {
+    display: block;
+  }
+  .app-main {
+    padding: var(--space-4) var(--space-3);
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    background: var(--color-card);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .topbar-talk-btn {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: var(--tap-size);
+    padding: 0.35rem 0.85rem;
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: #fff;
+    background: var(--color-primary);
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: background-color 0.15s ease;
+  }
+  .topbar-talk-btn:hover {
+    background: var(--color-primary-dark);
+  }
+  .topbar-talk-btn:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 60;
+    width: min(85vw, var(--sidebar-width));
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition: transform 0.2s, visibility 0.2s;
+  }
+  .sidebar.is-open {
+    visibility: visible;
+    transform: none;
+  }
+  .sidebar-close {
+    display: grid;
+  }
+  .drawer-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: block;
+    background: rgba(22, 48, 43, 0.45);
+  }
+}
+
+/* ---------- Persistent Floating Talk Button ---------- */
+.floating-talk-container {
+  position: fixed;
+  bottom: 1.5rem;
+  right: 1.5rem;
+  z-index: 45;
+  pointer-events: none;
+}
+.floating-talk-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-size);
+  padding: 0.75rem 1.35rem;
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: #fff;
+  background: var(--color-primary);
+  text-decoration: none;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(15, 118, 110, 0.35);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  transition: transform 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.floating-talk-btn:hover {
+  background: var(--color-primary-dark);
+  box-shadow: 0 6px 18px rgba(15, 118, 110, 0.45);
+  transform: translateY(-2px);
+}
+.floating-talk-btn:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+@media (max-width: 959px) {
+  .floating-talk-container {
+    bottom: 1rem;
+    right: 1rem;
+  }
+  .floating-talk-btn {
+    min-height: var(--tap-size);
+    padding: 0.5rem 1rem;
+    font-size: var(--text-sm);
+  }
+}
+
+/* ---------- Login / Signup ---------- */
+.auth-page {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: var(--space-4) var(--space-3);
+}
+.auth-box {
+  width: 100%;
+  max-width: 460px;
+}
+.auth-logo {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--space-4);
+}
+.auth-box .card {
+  padding: var(--space-5) var(--space-4);
+}
+.auth-box h1 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-2xl);
+}
+.auth-subtitle {
+  color: var(--color-text-muted);
+}
+.auth-switch {
+  margin: var(--space-4) 0 0;
+  text-align: center;
+}
+.auth-back {
+  margin-top: var(--space-3);
+  text-align: center;
+}
+
+/* ---------- Profile Setup Onboarding ---------- */
+.onboarding-page {
+  min-height: 100vh;
+  padding: var(--space-5) var(--space-3);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--color-bg);
+}
+.onboarding-box {
+  width: 100%;
+  max-width: 680px;
+}
+.onboarding-header {
+  text-align: center;
+  margin-bottom: var(--space-4);
+}
+.onboarding-header .auth-logo {
+  justify-content: center;
+  margin-bottom: var(--space-3);
+}
+.onboarding-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.2rem 0.8rem;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-radius: 999px;
+  margin-bottom: var(--space-2);
+}
+.onboarding-header h1 {
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: var(--text-2xl);
+  color: var(--color-text);
+}
+.onboarding-header p {
+  color: var(--color-text-muted);
+  max-width: 520px;
+  margin: 0 auto;
+}
+.onboarding-footer {
+  margin-top: var(--space-4);
+  text-align: center;
+}
+
+/* ---------- Printing (used by Doctor Summary) ---------- */
+@media print {
+  .sidebar,
+  .topbar,
+  .drawer-overlay,
+  .disclaimer,
+  .floating-talk-container,
+  .no-print {
+    display: none !important;
+  }
+  .app-shell {
+    display: block;
+  }
+  body {
+    background: #fff;
+  }
+  .app-main {
+    padding: 0;
+  }
+}

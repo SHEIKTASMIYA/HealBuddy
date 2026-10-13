@@ -1,0 +1,15 @@
+# Supabase CLI configuration for HealBuddy functions
+# Documentation: https://supabase.com/docs/guides/functions/configuration
+
+[functions.send-medication-reminders]
+# Background worker triggered via pg_cron or server-to-server scheduler.
+# Must NOT require end-user JWT authorization. Authenticated via X-Cron-Secret header.
+verify_jwt = false
+
+[functions.understand-report]
+# User-facing report analysis function authenticated with user session JWT.
+verify_jwt = true
+
+[functions.voice-assistant]
+# User-facing voice assistant educational Q&A authenticated with user session JWT.
+verify_jwt = true

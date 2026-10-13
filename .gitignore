@@ -1,0 +1,18 @@
+node_modules
+dist
+.DS_Store
+*.local
+.env
+.env.local
+.env.*.local
+# Local environment secrets
+.env*
+!.env.example
+
+# Dependencies and build output
+node_modules/
+dist/
+
+# Local Supabase CLI files
+supabase/.temp/
+scratch/
