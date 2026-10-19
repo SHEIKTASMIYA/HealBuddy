@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { SAFETY_STATES } from './SafetyScreening.js'
+import { getSpecialistRecommendation } from '../../lib/specialistRecommendations.js'
 import Notice from '../ui/Notice.jsx'
 import Badge from '../ui/Badge.jsx'
 
@@ -34,8 +35,14 @@ export default function AssessmentResult({
   const isUrgent = safetyResult.state === SAFETY_STATES.URGENT
   const isCaution = safetyResult.state === SAFETY_STATES.CAUTION
 
-  // Broad care category (Clinical safety boundary)
-  const careCategory = 'General Physician / Primary Care'
+  // Responsive healthcare professional recommendation based on symptom and safety state
+  const recommendation = getSpecialistRecommendation({
+    symptomId: symptom?.id,
+    symptomName: symptom?.name,
+    answers,
+    safetyResult,
+  })
+  const careCategory = recommendation.category
 
   function handleNavigateFindCare() {
     navigate('/find-care', {
@@ -44,6 +51,7 @@ export default function AssessmentResult({
         symptomName: symptom.name,
         safetyState: safetyResult.state,
         careCategory: careCategory,
+        recommendationNote: recommendation.note,
       },
     })
   }
@@ -480,9 +488,7 @@ export default function AssessmentResult({
         </div>
         <div className="symptom-care-rec-body">
           <p className="symptom-care-rec-name">{careCategory}</p>
-          <p className="symptom-care-rec-note">
-            A primary care doctor or general physician is best equipped to examine your symptoms comprehensively, review your health history, and coordinate any appropriate specialized evaluations.
-          </p>
+          <p className="symptom-care-rec-note">{recommendation.note}</p>
         </div>
 
         <div className="symptom-find-care-bridge">

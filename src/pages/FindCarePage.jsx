@@ -11,6 +11,7 @@ import {
   ExternalLink,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase.js'
+import { getSpecialistRecommendation } from '../lib/specialistRecommendations.js'
 import PageHeader from '../components/ui/PageHeader.jsx'
 import Card from '../components/ui/Card.jsx'
 import Badge from '../components/ui/Badge.jsx'
@@ -68,9 +69,13 @@ function extractAssessmentMetadata(record) {
     }
   }
 
-  // Established default care category in HealBuddy
+  // Established fallback care category in HealBuddy
   if (!careCategory) {
-    careCategory = 'General Physician / Primary Care'
+    const rec = getSpecialistRecommendation({
+      symptomName: record.symptom_name,
+      safetyResult: safetyState ? { state: safetyState } : null,
+    })
+    careCategory = rec.category || 'General Physician / Primary Care'
   }
 
   return {
@@ -135,7 +140,13 @@ export default function FindCarePage() {
     initialActiveSymptom = {
       symptomName: routeState.symptomName,
       safetyState: routeSafetyState,
-      careCategory: routeState.careCategory || 'General Physician / Primary Care',
+      careCategory:
+        routeState.careCategory ||
+        getSpecialistRecommendation({
+          symptomName: routeState.symptomName,
+          safetyResult: routeSafetyState ? { state: routeSafetyState } : null,
+        }).category ||
+        'General Physician / Primary Care',
       source: 'route',
     }
   }

@@ -1,12 +1,18 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase.js'
+import {
+  validateSignupInput,
+  friendlyAuthError,
+  evaluateSignupResponse,
+} from '../lib/authHelpers.js'
 import AuthLayout from '../components/layout/AuthLayout.jsx'
 import Input from '../components/ui/Input.jsx'
 import Button from '../components/ui/Button.jsx'
 import Notice from '../components/ui/Notice.jsx'
 
 export default function SignupPage() {
+  const navigate = useNavigate()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [success, setSuccess] = useState(false)
@@ -16,45 +22,67 @@ export default function SignupPage() {
 
     // Read values directly from the form
     const data = new FormData(event.target)
-    const email = data.get('email').trim()
-    const password = data.get('password')
+    const name = (data.get('name') || '').trim()
+    const email = (data.get('email') || '').trim()
+    const password = data.get('password') || ''
+
+    // 1. Client-side input validation
+    const validation = validateSignupInput({ name, email, password })
+    if (!validation.isValid) {
+      setError(validation.error)
+      return
+    }
 
     setLoading(true)
     setError(null)
 
-    const { error: signUpError } = await supabase.auth.signUp({ email, password })
+    try {
+      // 2. Dispatch Supabase signup with user metadata
+      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            full_name: name,
+            name: name,
+          },
+        },
+      })
 
-    setLoading(false)
+      // 3. Evaluate outcome including duplicate detection and session state
+      const result = evaluateSignupResponse({ signUpData, signUpError })
 
-    if (signUpError) {
-      // Surface a friendly message — never expose internal tokens or keys
-      setError(friendlyError(signUpError.message))
-      return
-    }
+      if (result.outcome === 'error' || result.outcome === 'duplicate') {
+        setLoading(false)
+        setError(result.error)
+        return
+      }
 
-    // Signup succeeded. Supabase may send a confirmation email before the
-    // account is fully active, so we show a success notice rather than
-    // navigating straight to the dashboard.
-    setSuccess(true)
-  }
+      // If user is immediately authenticated (auto-confirm or email verification disabled)
+      if (result.outcome === 'authenticated') {
+        try {
+          if (name && result.user?.id) {
+            await supabase.from('profiles').upsert({
+              id: result.user.id,
+              full_name: name,
+              updated_at: new Date().toISOString(),
+            })
+          }
+        } catch {
+          // Non-fatal: profile setup will capture remaining onboarding
+        }
+        setLoading(false)
+        navigate('/profile-setup', { replace: true })
+        return
+      }
 
-  // Turn common Supabase error strings into plain language
-  function friendlyError(message) {
-    if (!message) return 'Something went wrong. Please try again.'
-    const m = message.toLowerCase()
-    if (m.includes('already registered') || m.includes('already exists')) {
-      return 'An account with this email address already exists. Try logging in instead.'
+      // 4. Confirmation email flow
+      setLoading(false)
+      setSuccess(true)
+    } catch (err) {
+      setLoading(false)
+      setError(friendlyAuthError(err))
     }
-    if (m.includes('password') && m.includes('characters')) {
-      return 'Your password must be at least 8 characters long.'
-    }
-    if (m.includes('invalid email')) {
-      return 'Please enter a valid email address.'
-    }
-    if (m.includes('network') || m.includes('fetch')) {
-      return 'Could not reach the server. Check your internet connection and try again.'
-    }
-    return 'Something went wrong. Please try again.'
   }
 
   // After a successful signup show only the confirmation message

@@ -22,6 +22,7 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import Badge from '../components/ui/Badge.jsx'
 import SymptomAssessmentModal from '../components/symptoms/SymptomAssessmentModal.jsx'
+import { extractCareCategoryFromSymptom } from '../lib/specialistRecommendations.js'
 import { useVoiceAssistant } from '../context/VoiceAssistantContext.jsx'
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -492,7 +493,7 @@ export default function SymptomsPage() {
                   <div className="symptom-care-guidance-box">
                     <div className="symptom-care-guidance-title">Healthcare professional to consider</div>
                     <div className="symptom-care-guidance-text">
-                      General Physician / Primary Care — This may be worth discussing with a healthcare professional.
+                      {extractCareCategoryFromSymptom(symptom)} — Consult a healthcare provider for personalized medical evaluation.
                     </div>
                   </div>
 

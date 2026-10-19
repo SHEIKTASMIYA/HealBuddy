@@ -56,6 +56,10 @@ export default function ProfileSetupPage() {
         if (profile.emergency_contact_name) setEmergencyContactName(profile.emergency_contact_name)
         if (profile.emergency_contact_relationship) setEmergencyContactRelationship(profile.emergency_contact_relationship)
         if (profile.emergency_contact_phone) setEmergencyContactPhone(profile.emergency_contact_phone)
+      } else if (currentSession.user?.user_metadata) {
+        const meta = currentSession.user.user_metadata
+        const metaName = meta.full_name || meta.name
+        if (metaName) setFullName(metaName)
       }
 
       setLoading(false)

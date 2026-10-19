@@ -6,6 +6,7 @@ import SymptomQuestions from './SymptomQuestions.jsx'
 import AssessmentResult from './AssessmentResult.jsx'
 import { evaluateSafety, SAFETY_STATES } from './SafetyScreening.js'
 import { getSymptomDefinition } from '../../data/symptomDefinitions.js'
+import { getSpecialistRecommendation } from '../../lib/specialistRecommendations.js'
 import { supabase } from '../../lib/supabase.js'
 import { useVoiceAssistant } from '../../context/VoiceAssistantContext.jsx'
 
@@ -487,6 +488,16 @@ export default function SymptomAssessmentModal({
       if (safetyResult.state) metaLines.push(`Safety status: ${safetyResult.state}`)
       if (safetyResult.reasons && safetyResult.reasons.length > 0) {
         metaLines.push(`Reported flags: ${safetyResult.reasons.join('; ')}`)
+      }
+
+      const specialistRec = getSpecialistRecommendation({
+        symptomId: selectedSymptomId,
+        symptomName: selectedSymptomName || activeSymptomDef?.name,
+        answers,
+        safetyResult,
+      })
+      if (specialistRec?.category) {
+        metaLines.push(`Healthcare professional to consider: ${specialistRec.category}`)
       }
 
       if (metaLines.length > 0) {

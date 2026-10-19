@@ -2,7 +2,8 @@
   "name": "HealBuddy - Health & Medication Tracker",
   "short_name": "HealBuddy",
   "description": "Keep track of your health records, symptoms, and medication reminders.",
-  "start_url": "/medicines?tab=doses",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f7faf9",
   "theme_color": "#0f766e",
@@ -12,6 +13,32 @@
       "sizes": "192x192 512x512",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Medication Doses",
+      "short_name": "Doses",
+      "description": "Check and log today's medication doses",
+      "url": "/medicines?tab=doses",
+      "icons": [
+        {
+          "src": "/favicon.svg",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Record Symptom",
+      "short_name": "Symptoms",
+      "description": "Record and understand symptoms",
+      "url": "/symptoms",
+      "icons": [
+        {
+          "src": "/favicon.svg",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }
