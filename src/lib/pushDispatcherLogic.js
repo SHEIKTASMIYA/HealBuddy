@@ -188,6 +188,177 @@ export async function processDispatchBatch(dispatches, processSingleDispatchFn) 
 }
 
 /**
+ * Converts ArrayBuffer or Uint8Array to hex string.
+ */
+export function bufferToHex(buffer) {
+  const bytes = new Uint8Array(buffer)
+  let hex = ''
+  for (let i = 0; i < bytes.byteLength; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0')
+  }
+  return hex
+}
+
+/**
+ * Computes an HMAC-SHA256 hex signature over input string using Web Cryptography API.
+ * Portable across Node.js, Deno, and modern browser environments.
+ */
+export async function computeHmacSha256(secret, message) {
+  if (!secret || typeof secret !== 'string') throw new Error('Secret is required for HMAC')
+  if (typeof message !== 'string') throw new Error('Message must be a string')
+
+  const encoder = new TextEncoder()
+  const key = await globalThis.crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  )
+  const signature = await globalThis.crypto.subtle.sign('HMAC', key, encoder.encode(message))
+  return bufferToHex(signature)
+}
+
+/**
+ * Encodes an object to URL-safe Base64.
+ */
+export function base64UrlEncode(obj) {
+  const json = JSON.stringify(obj)
+  const bytes = new TextEncoder().encode(json)
+  let binary = ''
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  const base64 = btoa(binary)
+  return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/**
+ * Decodes a URL-safe Base64 string to an object.
+ */
+export function base64UrlDecode(str) {
+  if (typeof str !== 'string') return null
+  let base64 = str.replace(/-/g, '+').replace(/_/g, '/')
+  while (base64.length % 4) {
+    base64 += '='
+  }
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  const json = new TextDecoder().decode(bytes)
+  return JSON.parse(json)
+}
+
+/**
+ * Creates a narrowly scoped, cryptographically signed, expiring action token
+ * for a specific dose occurrence.
+ *
+ * @param {Object} params
+ * @param {string} params.userId
+ * @param {string} params.scheduleId
+ * @param {string} params.medicationId
+ * @param {string} params.scheduledForIso
+ * @param {string} params.secret - Server-side secret (e.g. CRON_SECRET)
+ * @param {number} [params.expiresInSeconds=86400] - Token expiration in seconds (default: 24h)
+ * @returns {Promise<string>} Token in format `${payloadBase64}.${hmacSignatureHex}`
+ */
+export async function createDoseActionToken({
+  userId,
+  scheduleId,
+  medicationId,
+  scheduledForIso,
+  secret,
+  expiresInSeconds = 86400,
+}) {
+  if (!userId || !scheduleId || !medicationId || !scheduledForIso || !secret) {
+    throw new Error('Missing required parameters to create dose action token')
+  }
+
+  const exp = Math.floor(Date.now() / 1000) + expiresInSeconds
+  const payload = {
+    uid: userId,
+    sid: scheduleId,
+    mid: medicationId,
+    s_for: scheduledForIso,
+    exp,
+  }
+
+  const payloadEncoded = base64UrlEncode(payload)
+  const message = `${payload.uid}:${payload.sid}:${payload.mid}:${payload.s_for}:${payload.exp}`
+  const signatureHex = await computeHmacSha256(secret, message)
+
+  return `${payloadEncoded}.${signatureHex}`
+}
+
+/**
+ * Validates a dose action token.
+ *
+ * Checks:
+ * 1. Well-formed format
+ * 2. Signature match using constant-time comparison
+ * 3. Token expiration
+ * 4. Matching schedule ID and scheduled_for timestamp
+ *
+ * @returns {Promise<{ valid: boolean, error?: string, payload?: object }>}
+ */
+export async function verifyDoseActionToken({
+  token,
+  secret,
+  expectedScheduleId,
+  expectedScheduledForIso,
+}) {
+  if (!secret || typeof secret !== 'string') {
+    return { valid: false, error: 'secret_not_configured' }
+  }
+  if (!token || typeof token !== 'string') {
+    return { valid: false, error: 'missing_token' }
+  }
+
+  const parts = token.split('.')
+  if (parts.length !== 2) {
+    return { valid: false, error: 'malformed_token' }
+  }
+
+  const [payloadEncoded, signatureHex] = parts
+  let payload
+  try {
+    payload = base64UrlDecode(payloadEncoded)
+  } catch {
+    return { valid: false, error: 'invalid_token_payload' }
+  }
+
+  if (!payload || !payload.uid || !payload.sid || !payload.mid || !payload.s_for || !payload.exp) {
+    return { valid: false, error: 'invalid_token_claims' }
+  }
+
+  // Check expiration
+  const currentUnix = Math.floor(Date.now() / 1000)
+  if (payload.exp < currentUnix) {
+    return { valid: false, error: 'token_expired' }
+  }
+
+  // Verify HMAC signature using constant-time comparison
+  const message = `${payload.uid}:${payload.sid}:${payload.mid}:${payload.s_for}:${payload.exp}`
+  const expectedSigHex = await computeHmacSha256(secret, message)
+
+  if (!timingSafeEqual(signatureHex, expectedSigHex)) {
+    return { valid: false, error: 'invalid_token_signature' }
+  }
+
+  // Verify bound schedule and scheduled time if provided
+  if (expectedScheduleId && payload.sid !== expectedScheduleId) {
+    return { valid: false, error: 'schedule_mismatch' }
+  }
+  if (expectedScheduledForIso && payload.s_for !== expectedScheduledForIso) {
+    return { valid: false, error: 'scheduled_time_mismatch' }
+  }
+
+  return { valid: true, payload }
+}
+
+/**
  * Generates the generic, privacy-conscious push notification payload.
  * NEVER includes medication names, dosages, symptoms, or diagnoses.
  */
@@ -197,6 +368,96 @@ export function buildGenericPushPayload() {
     body: "It's time to check your medication reminder.",
     url: '/medicines?tab=doses',
     tag: 'medication-reminder',
+  }
+}
+
+/**
+ * Builds the enriched push payload with Taken and Not Taken actions and minimal dose context.
+ * Strictly adheres to privacy mandates: NO medication names, NO patient names, NO dosages.
+ */
+export function buildDosePushPayload({
+  scheduleId,
+  scheduledForIso,
+  actionToken,
+  actionEndpointUrl,
+}) {
+  return {
+    title: 'HealBuddy Reminder',
+    body: "It's time to check your medication reminder.",
+    url: '/medicines?tab=doses',
+    tag: 'medication-reminder',
+    actions: [
+      { action: 'taken', title: 'Taken' },
+      { action: 'not_taken', title: 'Not Taken' },
+    ],
+    dose: {
+      schedule_id: scheduleId,
+      scheduled_for: scheduledForIso,
+      token: actionToken,
+      endpoint: actionEndpointUrl || '',
+    },
+  }
+}
+
+/**
+ * Prepares an idempotent dose log insert/update.
+ * Prevents duplicate logs, protects against cross-user mutations, and updates conflicting responses.
+ */
+export function prepareDoseActionRecord({
+  userId,
+  scheduleId,
+  medicationId,
+  targetStatus, // 'taken' | 'not_taken'
+  scheduledForIso,
+  existingLog = null,
+  nowIso = new Date().toISOString(),
+}) {
+  if (!['taken', 'not_taken'].includes(targetStatus)) {
+    return { valid: false, error: 'invalid_status' }
+  }
+
+  if (existingLog) {
+    // If the existing record already has the target status, it's an idempotent no-op
+    if (existingLog.status === targetStatus) {
+      return {
+        valid: true,
+        action: 'noop',
+        existingLogId: existingLog.id,
+        status: targetStatus,
+        alreadyRecorded: true,
+      }
+    }
+
+    // Existing record exists with a conflicting status -> prepare update
+    return {
+      valid: true,
+      action: 'update',
+      existingLogId: existingLog.id,
+      updatePayload: {
+        status: targetStatus,
+        taken_at: targetStatus === 'taken' ? nowIso : null,
+        responded_at: nowIso,
+        updated_at: nowIso,
+      },
+      status: targetStatus,
+    }
+  }
+
+  // No existing log -> prepare insert
+  return {
+    valid: true,
+    action: 'insert',
+    insertPayload: {
+      user_id: userId,
+      schedule_id: scheduleId,
+      medication_id: medicationId,
+      status: targetStatus,
+      scheduled_for: scheduledForIso,
+      taken_at: targetStatus === 'taken' ? nowIso : null,
+      responded_at: nowIso,
+      updated_at: nowIso,
+    },
+    status: targetStatus,
   }
 }
 

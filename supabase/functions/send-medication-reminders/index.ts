@@ -90,6 +90,149 @@ function verifyCronSecret(req: Request, expectedSecret: string | undefined): boo
   return false;
 }
 
+function bufferToHex(buffer: ArrayBuffer | Uint8Array): string {
+  const bytes = new Uint8Array(buffer);
+  let hex = "";
+  for (let i = 0; i < bytes.byteLength; i++) {
+    hex += bytes[i].toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+async function computeHmacSha256(secret: string, message: string): Promise<string> {
+  if (!secret || typeof secret !== "string") throw new Error("Secret is required for HMAC");
+  if (typeof message !== "string") throw new Error("Message must be a string");
+
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
+  return bufferToHex(signature);
+}
+
+function base64UrlEncode(obj: unknown): string {
+  const json = JSON.stringify(obj);
+  const bytes = new TextEncoder().encode(json);
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  const base64 = btoa(binary);
+  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlDecode(str: string): any {
+  if (typeof str !== "string") return null;
+  let base64 = str.replace(/-/g, "+").replace(/_/g, "/");
+  while (base64.length % 4) {
+    base64 += "=";
+  }
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const json = new TextDecoder().decode(bytes);
+  return JSON.parse(json);
+}
+
+async function createDoseActionToken({
+  userId,
+  scheduleId,
+  medicationId,
+  scheduledForIso,
+  secret,
+  expiresInSeconds = 86400,
+}: {
+  userId: string;
+  scheduleId: string;
+  medicationId: string;
+  scheduledForIso: string;
+  secret: string;
+  expiresInSeconds?: number;
+}): Promise<string> {
+  if (!userId || !scheduleId || !medicationId || !scheduledForIso || !secret) {
+    throw new Error("Missing required parameters to create dose action token");
+  }
+
+  const exp = Math.floor(Date.now() / 1000) + expiresInSeconds;
+  const payload = {
+    uid: userId,
+    sid: scheduleId,
+    mid: medicationId,
+    s_for: scheduledForIso,
+    exp,
+  };
+
+  const payloadEncoded = base64UrlEncode(payload);
+  const message = `${payload.uid}:${payload.sid}:${payload.mid}:${payload.s_for}:${payload.exp}`;
+  const signatureHex = await computeHmacSha256(secret, message);
+
+  return `${payloadEncoded}.${signatureHex}`;
+}
+
+async function verifyDoseActionToken({
+  token,
+  secret,
+  expectedScheduleId,
+  expectedScheduledForIso,
+}: {
+  token: string;
+  secret: string;
+  expectedScheduleId?: string;
+  expectedScheduledForIso?: string;
+}): Promise<{ valid: boolean; error?: string; payload?: any }> {
+  if (!secret || typeof secret !== "string") {
+    return { valid: false, error: "secret_not_configured" };
+  }
+  if (!token || typeof token !== "string") {
+    return { valid: false, error: "missing_token" };
+  }
+
+  const parts = token.split(".");
+  if (parts.length !== 2) {
+    return { valid: false, error: "malformed_token" };
+  }
+
+  const [payloadEncoded, signatureHex] = parts;
+  let payload: any;
+  try {
+    payload = base64UrlDecode(payloadEncoded);
+  } catch {
+    return { valid: false, error: "invalid_token_payload" };
+  }
+
+  if (!payload || !payload.uid || !payload.sid || !payload.mid || !payload.s_for || !payload.exp) {
+    return { valid: false, error: "invalid_token_claims" };
+  }
+
+  const currentUnix = Math.floor(Date.now() / 1000);
+  if (payload.exp < currentUnix) {
+    return { valid: false, error: "token_expired" };
+  }
+
+  const message = `${payload.uid}:${payload.sid}:${payload.mid}:${payload.s_for}:${payload.exp}`;
+  const expectedSigHex = await computeHmacSha256(secret, message);
+
+  if (!timingSafeEqual(signatureHex, expectedSigHex)) {
+    return { valid: false, error: "invalid_token_signature" };
+  }
+
+  if (expectedScheduleId && payload.sid !== expectedScheduleId) {
+    return { valid: false, error: "schedule_mismatch" };
+  }
+  if (expectedScheduledForIso && payload.s_for !== expectedScheduledForIso) {
+    return { valid: false, error: "scheduled_time_mismatch" };
+  }
+
+  return { valid: true, payload };
+}
+
 // ─── Timezone & Date Helpers ─────────────────────────────────────────────────
 function getLocalDateString(date: Date, timeZone: string): string {
   try {
@@ -172,6 +315,158 @@ function buildScheduledForIso(dateString: string, timeString: string, timeZone: 
   }
 }
 
+// ─── Dose Recording Action Handler ──────────────────────────────────────────
+async function handleRecordDoseAction(req: Request, body: any): Promise<Response> {
+  const cronSecret = Deno.env.get("CRON_SECRET");
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
+  const corsHeaders = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "x-cron-secret, authorization, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Content-Type": "application/json",
+  };
+
+  if (!cronSecret || !supabaseUrl || !supabaseServiceRoleKey) {
+    return new Response(
+      JSON.stringify({ ok: false, error: "server_configuration_error" }),
+      { status: 500, headers: corsHeaders }
+    );
+  }
+
+  const { status, schedule_id, scheduled_for, token } = body || {};
+
+  // 1. Validate status
+  if (status !== "taken" && status !== "not_taken") {
+    return new Response(
+      JSON.stringify({ ok: false, error: "invalid_status", message: "Status must be 'taken' or 'not_taken'" }),
+      { status: 400, headers: corsHeaders }
+    );
+  }
+
+  // 2. Validate token (HMAC signature, expiration, bound schedule & occurrence)
+  const tokenVerification = await verifyDoseActionToken({
+    token,
+    secret: cronSecret,
+    expectedScheduleId: schedule_id,
+    expectedScheduledForIso: scheduled_for,
+  });
+
+  if (!tokenVerification.valid || !tokenVerification.payload) {
+    return new Response(
+      JSON.stringify({ ok: false, error: tokenVerification.error || "unauthorized" }),
+      { status: 401, headers: corsHeaders }
+    );
+  }
+
+  const tokenPayload = tokenVerification.payload;
+  const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
+    auth: { persistSession: false },
+  });
+
+  // 3. Verify schedule ownership and medication consistency
+  const { data: schedule, error: schedErr } = await supabase
+    .from("medication_schedules")
+    .select("id, user_id, medication_id")
+    .eq("id", schedule_id)
+    .maybeSingle();
+
+  if (schedErr || !schedule) {
+    return new Response(
+      JSON.stringify({ ok: false, error: "schedule_not_found" }),
+      { status: 404, headers: corsHeaders }
+    );
+  }
+
+  // Prevent cross-user access: schedule user must match token's signed user
+  if (schedule.user_id !== tokenPayload.uid || schedule.medication_id !== tokenPayload.mid) {
+    return new Response(
+      JSON.stringify({ ok: false, error: "forbidden" }),
+      { status: 403, headers: corsHeaders }
+    );
+  }
+
+  // 4. Query existing dose logs to ensure idempotency and prevent duplicate records
+  const { data: existingLogs, error: logFetchErr } = await supabase
+    .from("medication_dose_logs")
+    .select("id, status")
+    .eq("schedule_id", schedule_id)
+    .eq("scheduled_for", scheduled_for);
+
+  if (logFetchErr) {
+    return new Response(
+      JSON.stringify({ ok: false, error: "database_error" }),
+      { status: 500, headers: corsHeaders }
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+
+  if (existingLogs && existingLogs.length > 0) {
+    const existingLog = existingLogs[0];
+    if (existingLog.status === status) {
+      // Idempotent: already has this status
+      return new Response(
+        JSON.stringify({ ok: true, status, already_recorded: true }),
+        { status: 200, headers: corsHeaders }
+      );
+    }
+
+    // Conflicting status: update existing row
+    const { error: updateErr } = await supabase
+      .from("medication_dose_logs")
+      .update({
+        status,
+        taken_at: status === "taken" ? nowIso : null,
+        responded_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq("id", existingLog.id)
+      .eq("user_id", tokenPayload.uid);
+
+    if (updateErr) {
+      return new Response(
+        JSON.stringify({ ok: false, error: "update_failed" }),
+        { status: 500, headers: corsHeaders }
+      );
+    }
+
+    return new Response(
+      JSON.stringify({ ok: true, status, updated: true }),
+      { status: 200, headers: corsHeaders }
+    );
+  }
+
+  // 5. Insert new dose log
+  const { error: insertErr } = await supabase
+    .from("medication_dose_logs")
+    .insert([
+      {
+        user_id: tokenPayload.uid,
+        schedule_id: schedule_id,
+        medication_id: schedule.medication_id,
+        status,
+        scheduled_for,
+        taken_at: status === "taken" ? nowIso : null,
+        responded_at: nowIso,
+        updated_at: nowIso,
+      },
+    ]);
+
+  if (insertErr) {
+    return new Response(
+      JSON.stringify({ ok: false, error: "insert_failed" }),
+      { status: 500, headers: corsHeaders }
+    );
+  }
+
+  return new Response(
+    JSON.stringify({ ok: true, status, inserted: true }),
+    { status: 200, headers: corsHeaders }
+  );
+}
+
 // ─── Main Request Handler ────────────────────────────────────────────────────
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -190,6 +485,22 @@ serve(async (req: Request) => {
       status: 405,
       headers: { "Content-Type": "application/json" },
     });
+  }
+
+  // Parse body if JSON
+  let body: any = null;
+  const contentType = req.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    try {
+      body = await req.json();
+    } catch {
+      // Empty or invalid body
+    }
+  }
+
+  // If this is a notification action to record a dose from PWA Service Worker
+  if (body && body.action === "record_dose") {
+    return await handleRecordDoseAction(req, body);
   }
 
   // 1. Authenticate caller via CRON_SECRET using constant-time comparison
@@ -257,8 +568,12 @@ serve(async (req: Request) => {
 
     if (schedError) throw schedError;
 
+    const scheduleMedMap = new Map();
     if (schedules && schedules.length > 0) {
       summary.schedules_checked = schedules.length;
+      for (const s of schedules) {
+        scheduleMedMap.set(s.id, s.medication_id);
+      }
 
       // Fetch corresponding medications for ownership and active status verification
       const medIds = [...new Set(schedules.map((s) => s.medication_id))];
@@ -406,14 +721,60 @@ serve(async (req: Request) => {
           continue;
         }
 
-        // Step C: Prepare generic, privacy-conscious notification payload
+        // Step C: Prepare generic, privacy-conscious notification payload with Taken / Not Taken actions
         // NEVER include medicine names, doses, symptoms, or diagnoses
-        const genericPayload = JSON.stringify({
+        let medId = scheduleMedMap.get(dispatch.schedule_id);
+        if (!medId) {
+          const { data: schedRow } = await supabase
+            .from("medication_schedules")
+            .select("medication_id")
+            .eq("id", dispatch.schedule_id)
+            .maybeSingle();
+          medId = schedRow?.medication_id;
+        }
+
+        let pushPayload = JSON.stringify({
           title: "HealBuddy Reminder",
           body: "It's time to check your medication reminder.",
           url: "/medicines?tab=doses",
           tag: "medication-reminder",
+          actions: [
+            { action: "taken", title: "Taken" },
+            { action: "not_taken", title: "Not Taken" },
+          ],
         });
+
+        if (medId && cronSecret) {
+          try {
+            const actionToken = await createDoseActionToken({
+              userId: dispatch.user_id,
+              scheduleId: dispatch.schedule_id,
+              medicationId: medId,
+              scheduledForIso: dispatch.scheduled_for,
+              secret: cronSecret,
+              expiresInSeconds: 86400,
+            });
+            const actionEndpoint = `${supabaseUrl}/functions/v1/send-medication-reminders`;
+            pushPayload = JSON.stringify({
+              title: "HealBuddy Reminder",
+              body: "It's time to check your medication reminder.",
+              url: "/medicines?tab=doses",
+              tag: "medication-reminder",
+              actions: [
+                { action: "taken", title: "Taken" },
+                { action: "not_taken", title: "Not Taken" },
+              ],
+              dose: {
+                schedule_id: dispatch.schedule_id,
+                scheduled_for: dispatch.scheduled_for,
+                token: actionToken,
+                endpoint: actionEndpoint,
+              },
+            });
+          } catch {
+            // Keep generic action payload on token generation error
+          }
+        }
 
         let sentCount = 0;
         let deadCount = 0;
@@ -429,7 +790,7 @@ serve(async (req: Request) => {
                   auth: sub.auth,
                 },
               },
-              genericPayload,
+              pushPayload,
               {
                 vapidDetails: {
                   subject: vapidSubject,

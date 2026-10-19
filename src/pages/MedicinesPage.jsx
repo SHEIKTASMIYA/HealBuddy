@@ -303,6 +303,125 @@ export default function MedicinesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // ─── Live Sync from Service Worker Notification Actions ─────────────────────
+  useEffect(() => {
+    function handleDoseUpdateMessage(event) {
+      if (event?.data?.type === 'DOSE_STATUS_UPDATED') {
+        loadAllData(false)
+      }
+    }
+
+    let broadcastChannel = null
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        broadcastChannel = new BroadcastChannel('healbuddy_doses')
+        broadcastChannel.onmessage = handleDoseUpdateMessage
+      } catch {
+        // BroadcastChannel unavailable
+      }
+    }
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleDoseUpdateMessage)
+    }
+
+    return () => {
+      broadcastChannel?.close?.()
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleDoseUpdateMessage)
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // ─── Offline Notification Action Recovery Handler ───────────────────────────
+  useEffect(() => {
+    const isRecovery = searchParams.get('recovery') === '1' || searchParams.get('offline') === '1'
+    const action = searchParams.get('action')
+    const scheduleId = searchParams.get('schedule_id')
+    const scheduledFor = searchParams.get('scheduled_for')
+
+    if (!isRecovery || !action || !scheduleId || !scheduledFor) return
+    if (!['taken', 'not_taken'].includes(action)) return
+
+    async function recoverOfflineAction() {
+      const userId = await getAuthenticatedUserId()
+      if (!userId) {
+        setActionError('Please sign in to confirm and sync your medication reminder action.')
+        return
+      }
+
+      try {
+        // Fetch schedule to get medication_id and verify ownership
+        const { data: schedule, error: schedError } = await supabase
+          .from('medication_schedules')
+          .select('id, user_id, medication_id')
+          .eq('id', scheduleId)
+          .eq('user_id', userId)
+          .maybeSingle()
+
+        if (schedError || !schedule) {
+          setActionError('Could not verify medication schedule for the recovered reminder.')
+          return
+        }
+
+        const nowIso = new Date().toISOString()
+
+        // Check if dose log already exists
+        const { data: existingLogs } = await supabase
+          .from('medication_dose_logs')
+          .select('id, status')
+          .eq('schedule_id', scheduleId)
+          .eq('scheduled_for', scheduledFor)
+
+        if (existingLogs && existingLogs.length > 0) {
+          const existing = existingLogs[0]
+          if (existing.status !== action) {
+            await supabase
+              .from('medication_dose_logs')
+              .update({
+                status: action,
+                taken_at: action === 'taken' ? nowIso : null,
+                responded_at: nowIso,
+                updated_at: nowIso,
+              })
+              .eq('id', existing.id)
+              .eq('user_id', userId)
+          }
+        } else {
+          await supabase.from('medication_dose_logs').insert([
+            {
+              user_id: userId,
+              schedule_id: scheduleId,
+              medication_id: schedule.medication_id,
+              status: action,
+              scheduled_for: scheduledFor,
+              taken_at: action === 'taken' ? nowIso : null,
+              responded_at: nowIso,
+              updated_at: nowIso,
+            },
+          ])
+        }
+
+        setActionSuccess(
+          action === 'taken'
+            ? 'Offline action synced: Dose recorded as Taken.'
+            : 'Offline action synced: Dose recorded as Not Taken.'
+        )
+        setTimeout(() => setActionSuccess(null), 4000)
+        loadAllData(false)
+      } catch (err) {
+        setActionError('Could not sync offline reminder action: ' + (err.message || 'database error'))
+      } finally {
+        // Clear recovery search parameters from URL without reloading
+        setSearchParams({ tab: 'doses' }, { replace: true })
+      }
+    }
+
+    recoverOfflineAction()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
+
   // ─── In-App Reminder Check & Periodic Trigger ────────────────────────────────
   useEffect(() => {
     function checkDueReminders() {
