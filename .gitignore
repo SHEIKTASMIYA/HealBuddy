@@ -1,18 +1,39 @@
-node_modules
-dist
-.DS_Store
-*.local
-.env
-.env.local
-.env.*.local
-# Local environment secrets
-.env*
-!.env.example
-
-# Dependencies and build output
+# Dependencies & build output
 node_modules/
 dist/
+.vite/
+.cache/
 
-# Local Supabase CLI files
+# Local environment secrets (never commit real keys)
+.env
+.env.*
+!.env.example
+*.local
+
+# Private keys & certificates
+*.pem
+*.key
+
+# Test & coverage output
+coverage/
+.nyc_output/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Local Supabase CLI temp & scratch files
 supabase/.temp/
+supabase/.branches/
 scratch/
+
+# OS & editor artefacts
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

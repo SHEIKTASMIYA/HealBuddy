@@ -1,7 +1,11 @@
-import { Check, X, FileText, Stethoscope, Pill, History, MapPin, ClipboardList } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Check, X, FileText, Stethoscope, Pill, History, MapPin, ClipboardList, UserCheck } from 'lucide-react'
+import { signInToDemoAccount } from '../lib/demoAuth.js'
 import Logo from '../components/ui/Logo.jsx'
 import Button from '../components/ui/Button.jsx'
 import Card from '../components/ui/Card.jsx'
+import Notice from '../components/ui/Notice.jsx'
 
 const features = [
   { icon: FileText, title: 'Understand your reports', text: 'Keep your medical reports in one place and get help with the words you do not know.' },
@@ -19,6 +23,36 @@ const steps = [
 ]
 
 export default function LandingPage() {
+  const navigate = useNavigate()
+  const [demoLoading, setDemoLoading] = useState(false)
+  const [demoError, setDemoError] = useState(null)
+  const inFlightRef = useRef(false)
+
+  async function handleDemoLogin() {
+    if (inFlightRef.current) return
+
+    setDemoError(null)
+    inFlightRef.current = true
+    setDemoLoading(true)
+
+    try {
+      const result = await signInToDemoAccount()
+      inFlightRef.current = false
+      setDemoLoading(false)
+
+      if (!result.ok) {
+        setDemoError(result.error)
+        return
+      }
+
+      navigate(result.redirectTo)
+    } catch {
+      inFlightRef.current = false
+      setDemoLoading(false)
+      setDemoError('Unable to sign in to the demo account right now. Please try again or log in with your own account.')
+    }
+  }
+
   return (
     <div>
       <header className="landing-header container">
@@ -31,7 +65,7 @@ export default function LandingPage() {
 
       <main>
         <section className="hero container" aria-labelledby="hero-title">
-          <div>
+          <div className="hero-content">
             <h1 id="hero-title">Understand your health information.</h1>
             <p className="hero-lead">
               Organize your health history. Be better prepared for professional care. HealBuddy is a calm,
@@ -43,13 +77,37 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <Card title="What you can do today" icon={Check}>
-            <ul className="checklist">
-              <li className="is-yes"><Check size={20} aria-hidden="true" /><span>Write down how you are feeling</span></li>
-              <li className="is-yes"><Check size={20} aria-hidden="true" /><span>Keep reports and medicines together</span></li>
-              <li className="is-yes"><Check size={20} aria-hidden="true" /><span>Get ready for your next doctor visit</span></li>
-            </ul>
-          </Card>
+          <div className="hero-side">
+            <Card title="What you can do today" icon={Check}>
+              <ul className="checklist">
+                <li className="is-yes"><Check size={20} aria-hidden="true" /><span>Write down how you are feeling</span></li>
+                <li className="is-yes"><Check size={20} aria-hidden="true" /><span>Keep reports and medicines together</span></li>
+                <li className="is-yes"><Check size={20} aria-hidden="true" /><span>Get ready for your next doctor visit</span></li>
+              </ul>
+            </Card>
+
+            <div className="hero-demo-card">
+              <p className="hero-demo-text">
+                Explore HealBuddy using our demo account. No registration required.
+              </p>
+
+              {demoError && (
+                <Notice variant="warning" role="alert">{demoError}</Notice>
+              )}
+
+              <Button
+                type="button"
+                variant="secondary"
+                icon={UserCheck}
+                className="btn-block hero-demo-btn"
+                onClick={handleDemoLogin}
+                disabled={demoLoading}
+                aria-busy={demoLoading}
+              >
+                {demoLoading ? 'Signing into demo…' : 'Demo login for the easy access'}
+              </Button>
+            </div>
+          </div>
         </section>
 
         <section className="landing-section container" aria-labelledby="features-title">

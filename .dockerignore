@@ -10,10 +10,13 @@ dist
 .vite
 .cache
 
-# ── Environment files (NEVER bake secrets into the image) ───────
+# ── Environment files & secrets (NEVER copy into Docker image) ──
 .env
 .env.*
 !.env.example
+*.local
+*.pem
+*.key
 
 # ── Git ─────────────────────────────────────────────────────────
 .git
@@ -41,10 +44,8 @@ coverage
 *.test.js
 *.spec.js
 
-# ── Supabase local dev (not needed in the image) ────────────────
-supabase/.branches
-supabase/.temp
-supabase/functions
+# ── Supabase backend & local CLI files (external cloud service) ──
+supabase/
 
 # ── Docker files themselves ──────────────────────────────────────
 Dockerfile*

@@ -20,6 +20,7 @@ Built with React, Vite, and Supabase, HealBuddy brings health-related tools toge
 - [Medication Reminders](#-medication-reminders)
 - [Running Tests](#-running-tests)
 - [Production Build](#-production-build)
+- [Docker & Docker Compose](#-docker--docker-compose)
 - [Deployment](#-deployment)
 - [Security and Privacy](#-security-and-privacy)
 - [Medical Safety](#-medical-safety)
@@ -96,11 +97,12 @@ Availability and accuracy depend on the configured backend, supported inputs, an
 
 Voice recognition and speech output can vary by browser, device, language, microphone permissions, and network conditions.
 
-### 👤 Account and Profile
+### 👤 Account, Profile, and Demo Access
 
-- Login and signup interfaces.
-- Profile setup and profile-management pages.
-- A foundation for account-based access to supported health-information features.
+- Public landing page (`/`) accessible without login.
+- Login (`/login`), signup (`/signup`), and onboarding profile setup (`/profile-setup`) pages.
+- One-click demo access (**Demo login for the easy access** on `/` and **Try Demo Account** on `/login`) that authenticates via Supabase Auth so judges and reviewers can explore authenticated features without registering.
+- A foundation for account-based access to supported health-information features, keeping protected routes behind `AppLayout` session checks.
 
 Account functionality depends on the configured Supabase authentication service and associated database permissions.
 
@@ -137,6 +139,8 @@ Installability and offline behavior depend on the final deployment configuration
 | Supabase Edge Functions | Server-side workflows |
 | PostgreSQL | Relational data storage through Supabase |
 | Web Push / VAPID | Browser push-notification infrastructure |
+| Docker & Docker Compose | Optional containerized frontend build and startup |
+| Nginx (Alpine) | Production static serving with SPA routing and PWA cache headers |
 | Node.js and npm | Development environment and package management |
 | Git | Version control |
 
@@ -215,9 +219,16 @@ HealBuddy/
 │   │   └── voice-assistant/
 │   └── config.toml
 ├── test/
+├── .dockerignore
+├── .env.example
+├── .gitignore
+├── Dockerfile
+├── docker-compose.yml
 ├── index.html
+├── nginx.conf
 ├── package.json
 ├── package-lock.json
+├── vercel.json
 ├── vite.config.js
 └── README.md
 ```
@@ -286,25 +297,27 @@ Press `Ctrl + C` in the terminal.
 
 Vite exposes variables prefixed with `VITE_` to browser-side code. Treat every `VITE_` value as publicly visible.
 
-Your local `.env.local` may need the following variables, depending on the application's current configuration:
+Copy `.env.example` to `.env.local` (for local Vite development) or `.env` (for Docker Compose builds) and configure the **frontend** variables:
 
 ```dotenv
 VITE_SUPABASE_URL=your_supabase_project_url
+VITE_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
 VITE_SUPABASE_ANON_KEY=your_supabase_anon_or_publishable_key
 VITE_VAPID_PUBLIC_KEY=your_vapid_public_key
 ```
 
-Use the exact variable names expected by the application. If your Supabase client uses a different public-key variable name, follow the name in the client configuration.
+`src/lib/supabase.js` reads `VITE_SUPABASE_PUBLISHABLE_KEY` first and falls back to `VITE_SUPABASE_ANON_KEY`.
 
 ### Frontend Variables
 
 - `VITE_SUPABASE_URL`: Supabase project URL.
-- `VITE_SUPABASE_ANON_KEY`: The public anon key or publishable key intended for browser clients, subject to proper database security policies.
+- `VITE_SUPABASE_PUBLISHABLE_KEY` / `VITE_SUPABASE_ANON_KEY`: The public publishable or anon key intended for browser clients, subject to proper database Row Level Security (RLS) policies.
 - `VITE_VAPID_PUBLIC_KEY`: Public VAPID key used by supported browser push-subscription flows.
+- `VITE_DEMO_EMAIL` / `VITE_DEMO_PASSWORD` *(optional)*: Override the default demo account credentials used by the one-click demo login buttons.
 
 ### Server-Side Secrets
 
-Backend functions may require server-side secrets such as:
+Backend Edge Functions require server-side secrets such as:
 
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `CRON_SECRET`
@@ -312,18 +325,20 @@ Backend functions may require server-side secrets such as:
 - `OPENROUTER_API_KEY`, if used by the configured backend workflow
 - `VAPID_SUBJECT`, for Web Push identification
 
-Configure these through the Supabase project's Edge Function secrets. Do not put them in `VITE_` variables, commit them to Git, or include their values in screenshots or public documentation.
+Configure these through your Supabase project's Edge Function secrets. Never put them in `VITE_` variables, pass them into the Docker frontend container, commit them to Git, or include their values in screenshots or public documentation.
 
 ### Protect Your Environment Files
 
-The repository should ignore local environment files:
+Both `.gitignore` and `.dockerignore` exclude local environment files:
 
 ```gitignore
-.env*
+.env
+.env.*
 !.env.example
+*.local
 ```
 
-Only commit an `.env.example` file containing empty values or safe placeholders. Never commit `.env.local`, service-role keys, private VAPID keys, cron secrets, or third-party API keys.
+Only commit `.env.example` with empty values. Never commit `.env`, `.env.local`, service-role keys, private VAPID keys, cron secrets, or third-party API keys.
 
 ---
 
@@ -454,6 +469,55 @@ npm run preview
 Use the address printed by Vite to test the built application.
 
 A successful build confirms that the frontend can be compiled. It does not guarantee that the deployed environment variables, authentication redirects, backend functions, or notification permissions are correct.
+
+---
+
+## 🐳 Docker & Docker Compose
+
+HealBuddy includes a multi-stage `Dockerfile`, `docker-compose.yml`, `.dockerignore`, and `nginx.conf` to containerize and serve the React + Vite frontend with Nginx without modifying the hosted Supabase or Vercel architecture.
+
+### Quick Start (No `.env` Required)
+
+You can start the application immediately without supplying any `.env` file or API keys:
+
+```bash
+docker compose up --build
+```
+
+Then open:
+
+```text
+http://localhost:8080
+```
+
+Without a `.env` file, `docker-compose.yml` passes safe placeholder values at build time so the public landing page loads cleanly. Authenticated features require real Supabase credentials.
+
+### Running with Connected Supabase Features
+
+To connect the containerized frontend to your Supabase project:
+
+1. Copy `.env.example` to `.env` and fill in the **frontend** variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` / `VITE_SUPABASE_ANON_KEY`, `VITE_VAPID_PUBLIC_KEY`).
+2. Build and start the container:
+
+```bash
+docker compose up --build
+```
+
+Only public `VITE_*` variables are passed as Docker `build.args`. Backend secrets (`SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `VAPID_PRIVATE_KEY`, `OPENROUTER_API_KEY`) and `.env*` files are excluded by `.dockerignore` and never enter the image.
+
+### Stopping the Container
+
+```bash
+docker compose down
+```
+
+### Nginx & PWA Configuration
+
+`nginx.conf` provides:
+
+- **SPA fallback** (`try_files $uri $uri/ /index.html;`) so React Router deep links and refreshes work cleanly.
+- **No-cache rules** for `/sw.js`, `/manifest.json`, and `/index.html` so PWA updates and medication reminder push handlers always stay fresh.
+- **Long-lived immutable caching** for hashed Vite JS/CSS/image assets and basic security headers (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`).
 
 ---
 
