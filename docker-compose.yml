@@ -1,0 +1,27 @@
+# docker-compose.yml — HealBuddy hackathon submission
+#
+# Quick start (no .env file needed):
+#   docker compose up --build
+#
+# With real credentials (copy .env.example → .env and fill in values):
+#   docker compose up --build
+#
+# The app will be available at http://localhost:8080
+# The landing page loads without credentials. Authenticated features require
+# valid Supabase keys configured in your .env file.
+
+services:
+  healbuddy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Read from the host .env file if present; fall back to safe placeholders
+        # so `docker compose up` works out of the box with no configuration.
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-https://placeholder.supabase.co}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-placeholder-key-not-configured}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-placeholder-key-not-configured}
+        VITE_VAPID_PUBLIC_KEY: ${VITE_VAPID_PUBLIC_KEY:-placeholder-vapid-key}
+    ports:
+      - "8080:80"
+    restart: unless-stopped
